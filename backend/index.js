@@ -57,6 +57,7 @@ function getOrCreateRoom(roomCode) {
       timer: 15, // 15-second bidding window
       timer_interval: null,
       skips: new Set(), // set of team_ids that voted skip
+      finalized_teams: new Set(), // set of team_ids that marked squad complete
       purchases: [], // Array of { team_id, player_id, price, player }
       bid_history: [], // Array of { team_name, amount, player_name, timestamp }
       ai_results: null
@@ -79,6 +80,7 @@ function getSanitizedRoomState(room) {
     leading_team: room.leading_team,
     timer: room.timer,
     skips_count: room.skips.size,
+    finalized_teams: Array.from(room.finalized_teams || []),
     purchases: room.purchases,
     bid_history: room.bid_history.slice(-10), // Last 10 bids
     ai_results: room.ai_results
@@ -508,6 +510,28 @@ io.on("connection", (socket) => {
     await finishAuction(room_code);
   });
 
+  // Mark Squad Final Event
+  socket.on("mark_squad_final", ({ room_code, team_id }) => {
+    const room = activeRooms.get(room_code);
+    if (!room || room.status !== "live") return;
+
+    const teamBought = room.purchases.filter((p) => p.team_id === team_id);
+    if (teamBought.length < 11) {
+      socket.emit("error_msg", "Minimum 11 players required before marking squad complete.");
+      return;
+    }
+
+    if (!room.finalized_teams) room.finalized_teams = new Set();
+
+    if (room.finalized_teams.has(team_id)) {
+      room.finalized_teams.delete(team_id);
+    } else {
+      room.finalized_teams.add(team_id);
+    }
+
+    io.to(room_code).emit("room_state", getSanitizedRoomState(room));
+  });
+
   socket.on("disconnect", () => {
     console.log("Client disconnected:", socket.id);
   });
@@ -515,5 +539,5 @@ io.on("connection", (socket) => {
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
-  console.log(`IPL Auction Real-Time Server running on port ${PORT} 🚀`);
+  console.log(`AuctionArena Real-Time Server running on port ${PORT} 🚀`);
 });

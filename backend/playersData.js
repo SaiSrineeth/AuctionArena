@@ -64,7 +64,7 @@ export const PLAYERS_DATA = [
     is_overseas: false,
     rating: 8.8,
     image: "https://images.unsplash.com/photo-1531415074968-036ba1b575da?auto=format&fit=crop&w=400&q=80",
-    stats: "Runs: 3127, IPL Winning Captain 2024"
+    stats: "Runs: 3127, League Championship Winning Captain 2024"
   },
 
   // 2. BOWLERS
@@ -132,7 +132,7 @@ export const PLAYERS_DATA = [
     is_overseas: false,
     rating: 9.1,
     image: "https://images.unsplash.com/photo-1531415074968-036ba1b575da?auto=format&fit=crop&w=400&q=80",
-    stats: "Wickets: 205, Highest Wicket Taker in IPL"
+    stats: "Wickets: 205, Highest Wicket Taker in League History"
   },
 
   // 3. WICKETKEEPERS

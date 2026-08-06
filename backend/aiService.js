@@ -177,7 +177,7 @@ export async function analyzeAuctionWithAI(teams, purchases) {
       remaining_purse_cr: (t.remaining / 10000000).toFixed(2)
     }));
 
-    const systemPrompt = `You are an elite IPL Cricket Auction Analyst and Head Scout. Analyze these IPL auction squads and produce realistic expert evaluations, playing XIs, ratings (1.0 to 10.0), and awards.
+    const systemPrompt = `You are an elite AuctionArena Cricket Analyst and Head Scout. Analyze these auction squads and produce realistic expert evaluations, playing XIs, ratings (1.0 to 10.0), and awards.
 Output strictly valid JSON with no markdown formatting around it.
 
 Expected JSON format:
