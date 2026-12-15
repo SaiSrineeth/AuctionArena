@@ -4,7 +4,7 @@ import { Server } from "socket.io";
 import cors from "cors";
 import dotenv from "dotenv";
 import { createClient } from "@supabase/supabase-js";
-import { PLAYERS_DATA } from "./playersData.js";
+import { PLAYERS_DATA, sortPlayersByRoleOrder } from "./playersData.js";
 import { analyzeAuctionWithAI } from "./aiService.js";
 
 dotenv.config();
@@ -39,18 +39,19 @@ if (supabaseUrl && supabaseAnonKey) {
 const activeRooms = new Map();
 
 /**
- * Creates or retrieves room state
+ * Creates or retrieves room state with all 166 players sorted:
+ * 1. Batsmen -> 2. Wicketkeepers -> 3. Bowlers -> 4. All-rounders
  */
 function getOrCreateRoom(roomCode) {
   if (!activeRooms.has(roomCode)) {
     activeRooms.set(roomCode, {
       room_code: roomCode,
-      status: "waiting", // "waiting", "live", "ended"
+      status: "waiting", // "waiting", "live", "paused", "ended"
       teams: [],
-      players_queue: [...PLAYERS_DATA],
+      players_queue: sortPlayersByRoleOrder([...PLAYERS_DATA]),
       unsold_players: [],
       current_player_index: 0,
-      round: 1, // Round 1 or Round 2
+      round: 1, // Round 1, Round 2, Round 3...
       current_player: null,
       highest_bid: 0,
       leading_team: null, // { id, name }
@@ -58,6 +59,7 @@ function getOrCreateRoom(roomCode) {
       timer_interval: null,
       skips: new Set(), // set of team_ids that voted skip
       finalized_teams: new Set(), // set of team_ids that marked squad complete
+      is_transitioning: false,
       purchases: [], // Array of { team_id, player_id, price, player }
       bid_history: [], // Array of { team_name, amount, player_name, timestamp }
       ai_results: null
@@ -75,6 +77,7 @@ function getSanitizedRoomState(room) {
     current_player: room.current_player,
     current_player_index: room.current_player_index,
     total_players: room.players_queue.length,
+    unsold_count: room.unsold_players.length,
     round: room.round,
     highest_bid: room.highest_bid,
     leading_team: room.leading_team,
@@ -87,20 +90,22 @@ function getSanitizedRoomState(room) {
   };
 }
 
-// Timer tick runner for room
-function startRoomTimer(roomCode) {
+// Timer tick runner for room with configurable duration
+function startRoomTimer(roomCode, duration = 15) {
   const room = activeRooms.get(roomCode);
   if (!room) return;
 
   if (room.timer_interval) {
     clearInterval(room.timer_interval);
+    room.timer_interval = null;
   }
 
-  room.timer = 15;
+  room.timer = duration;
 
   room.timer_interval = setInterval(async () => {
     if (room.status !== "live") {
       clearInterval(room.timer_interval);
+      room.timer_interval = null;
       return;
     }
 
@@ -108,6 +113,7 @@ function startRoomTimer(roomCode) {
 
     if (room.timer <= 0) {
       clearInterval(room.timer_interval);
+      room.timer_interval = null;
       await handlePlayerTimerExpired(roomCode);
     } else {
       io.to(roomCode).emit("timer_tick", { timer: room.timer });
@@ -116,11 +122,21 @@ function startRoomTimer(roomCode) {
 }
 
 // Player sold or unsold resolution
-async function handlePlayerTimerExpired(roomCode) {
+async function handlePlayerTimerExpired(roomCode, delayMs = 2000) {
   const room = activeRooms.get(roomCode);
-  if (!room || room.status !== "live") return;
+  if (!room || room.status !== "live" || room.is_transitioning) return;
+
+  room.is_transitioning = true;
+  if (room.timer_interval) {
+    clearInterval(room.timer_interval);
+    room.timer_interval = null;
+  }
 
   const player = room.current_player;
+  if (!player) {
+    room.is_transitioning = false;
+    return;
+  }
 
   if (room.leading_team && room.highest_bid > 0) {
     // Player SOLD
@@ -155,47 +171,69 @@ async function handlePlayerTimerExpired(roomCode) {
       });
     }
   } else {
-    // Player UNSOLD
-    room.unsold_players.push(player);
+    // Player UNSOLD -> add to unsold pool for subsequent rounds
+    if (!room.unsold_players.some((p) => p.id === player.id)) {
+      room.unsold_players.push(player);
+    }
     io.to(roomCode).emit("player_unsold", { player: player });
   }
 
-  // Move to next player after brief 2-second pause
+  io.to(roomCode).emit("room_state", getSanitizedRoomState(room));
+
+  // Move to next player after brief pause
   setTimeout(async () => {
     await moveToNextPlayer(roomCode);
-  }, 2000);
+  }, delayMs);
 }
 
-// Move to next player in queue or transition to Round 2 / End
+// Move to next player in queue or transition to next round if min squad of 11 not reached
 async function moveToNextPlayer(roomCode) {
   const room = activeRooms.get(roomCode);
-  if (!room) return;
+  if (!room || room.status === "ended") return;
 
   room.skips.clear();
   room.highest_bid = 0;
   room.leading_team = null;
+  room.is_transitioning = false;
 
   const nextIndex = room.current_player_index + 1;
 
   if (nextIndex < room.players_queue.length) {
     room.current_player_index = nextIndex;
     room.current_player = room.players_queue[nextIndex];
-    startRoomTimer(roomCode);
-    io.to(roomCode).emit("room_state", getSanitizedRoomState(room));
-  } else if (room.round === 1 && room.unsold_players.length > 0) {
-    // Transition to Round 2 for unsold players
-    room.round = 2;
-    room.players_queue = [...room.unsold_players];
-    room.unsold_players = [];
-    room.current_player_index = 0;
-    room.current_player = room.players_queue[0];
-
-    io.to(roomCode).emit("round_changed", { round: 2 });
-    startRoomTimer(roomCode);
+    if (room.status === "live") {
+      startRoomTimer(roomCode, 15);
+    }
     io.to(roomCode).emit("room_state", getSanitizedRoomState(room));
   } else {
-    // Auction Complete
-    await finishAuction(roomCode);
+    // Current queue ended. Check if ANY team has < 11 players
+    const teamsNeedingPlayers = room.teams.filter((team) => {
+      const boughtCount = room.purchases.filter((p) => p.team_id === team.id).length;
+      return boughtCount < 11;
+    });
+
+    // If any team does NOT have min 11 players and unsold players remain, MUST continue to next round!
+    if (teamsNeedingPlayers.length > 0 && room.unsold_players.length > 0) {
+      room.round += 1;
+      // Re-sort unsold players strictly by: Batsmen -> Wicketkeepers -> Bowlers -> All-rounders
+      room.players_queue = sortPlayersByRoleOrder([...room.unsold_players]);
+      room.unsold_players = [];
+      room.current_player_index = 0;
+      room.current_player = room.players_queue[0];
+
+      io.to(roomCode).emit("round_changed", {
+        round: room.round,
+        total_players: room.players_queue.length,
+        teams_needing_players: teamsNeedingPlayers.map((t) => t.name)
+      });
+      if (room.status === "live") {
+        startRoomTimer(roomCode, 15);
+      }
+      io.to(roomCode).emit("room_state", getSanitizedRoomState(room));
+    } else {
+      // All teams have >= 11 players (or no unsold players left) -> Auction Complete
+      await finishAuction(roomCode);
+    }
   }
 }
 
@@ -206,6 +244,7 @@ async function finishAuction(roomCode) {
 
   if (room.timer_interval) {
     clearInterval(room.timer_interval);
+    room.timer_interval = null;
   }
 
   room.status = "ended";
@@ -219,13 +258,88 @@ async function finishAuction(roomCode) {
   io.to(roomCode).emit("room_state", getSanitizedRoomState(room));
 }
 
+// Helper to start auction
+function startAuctionInternal(roomCode, teamId) {
+  const room = activeRooms.get(roomCode);
+  if (!room) return { error: "Room not found" };
+
+  const team = room.teams.find((t) => t.id === teamId);
+  // Allow start if team is host or if team is the only team in room
+  if (!team || (!team.is_host && room.teams.length > 1)) {
+    return { error: "Only the room host can start the auction." };
+  }
+
+  room.status = "live";
+  room.current_player_index = 0;
+  room.current_player = room.players_queue[0];
+  room.highest_bid = 0;
+  room.leading_team = null;
+
+  startRoomTimer(roomCode, 15);
+
+  io.to(roomCode).emit("auction_started");
+  io.to(roomCode).emit("room_state", getSanitizedRoomState(room));
+
+  return { message: "Auction started 🚀", room_state: getSanitizedRoomState(room) };
+}
+
+// Helper to pause auction (Host only)
+function pauseAuctionInternal(roomCode, teamId) {
+  const room = activeRooms.get(roomCode);
+  if (!room) return { error: "Room not found" };
+
+  const team = room.teams.find((t) => t.id === teamId);
+  if (!team || (!team.is_host && room.teams.length > 1)) {
+    return { error: "Only the room host can pause the auction." };
+  }
+
+  if (room.status !== "live") {
+    return { error: "Auction is not live." };
+  }
+
+  if (room.timer_interval) {
+    clearInterval(room.timer_interval);
+    room.timer_interval = null;
+  }
+
+  room.status = "paused";
+  io.to(roomCode).emit("auction_paused");
+  io.to(roomCode).emit("room_state", getSanitizedRoomState(room));
+
+  return { message: "Auction paused ⏸️", room_state: getSanitizedRoomState(room) };
+}
+
+// Helper to resume auction (Host only)
+function resumeAuctionInternal(roomCode, teamId) {
+  const room = activeRooms.get(roomCode);
+  if (!room) return { error: "Room not found" };
+
+  const team = room.teams.find((t) => t.id === teamId);
+  if (!team || (!team.is_host && room.teams.length > 1)) {
+    return { error: "Only the room host can resume the auction." };
+  }
+
+  if (room.status !== "paused") {
+    return { error: "Auction is not paused." };
+  }
+
+  room.status = "live";
+  const resumeSeconds = Math.max(3, room.timer || 15);
+  startRoomTimer(roomCode, resumeSeconds);
+
+  io.to(roomCode).emit("auction_resumed");
+  io.to(roomCode).emit("room_state", getSanitizedRoomState(room));
+
+  return { message: "Auction resumed ▶️", room_state: getSanitizedRoomState(room) };
+}
+
 // --- Express API Routes ---
 
 app.get("/", (req, res) => {
-  res.send("IPL Auction Real-Time API Running 🚀");
+  res.send("AuctionArena Real-Time API Running 🚀");
 });
 
-// Seed players route
+// Seed players route - returns all 166 players
 app.get("/players", (req, res) => {
   res.json(PLAYERS_DATA);
 });
@@ -246,7 +360,8 @@ app.post("/create-auction", async (req, res) => {
 
     res.json({
       message: "Auction room created successfully",
-      room_code: roomCode
+      room_code: roomCode,
+      total_players: room.players_queue.length
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -269,13 +384,12 @@ app.post("/join-auction", async (req, res) => {
       return res.status(400).json({ error: "Maximum 8 teams allowed per auction room" });
     }
 
-    // Check if team name exists in room
     const existing = room.teams.find((t) => t.name.toLowerCase() === team_name.trim().toLowerCase());
     if (existing) {
       return res.json({ message: "Rejoined room", team: existing });
     }
 
-    const isHost = room.teams.length === 0; // First team is Host
+    const isHost = room.teams.length === 0;
     const newTeam = {
       id: "team_" + Math.random().toString(36).substring(2, 9),
       name: team_name.trim(),
@@ -314,6 +428,48 @@ app.post("/join-auction", async (req, res) => {
   }
 });
 
+// Start Auction REST API
+app.post("/start-auction", (req, res) => {
+  try {
+    const { room_code, team_id } = req.body;
+    const result = startAuctionInternal(room_code, team_id);
+    if (result.error) {
+      return res.status(400).json(result);
+    }
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Pause Auction REST API
+app.post("/pause-auction", (req, res) => {
+  try {
+    const { room_code, team_id } = req.body;
+    const result = pauseAuctionInternal(room_code, team_id);
+    if (result.error) {
+      return res.status(400).json(result);
+    }
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Resume Auction REST API
+app.post("/resume-auction", (req, res) => {
+  try {
+    const { room_code, team_id } = req.body;
+    const result = resumeAuctionInternal(room_code, team_id);
+    if (result.error) {
+      return res.status(400).json(result);
+    }
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Auction Results endpoint
 app.get(["/auction-result", "/auction-result/:roomCode"], async (req, res) => {
   try {
@@ -321,7 +477,6 @@ app.get(["/auction-result", "/auction-result/:roomCode"], async (req, res) => {
     const room = activeRooms.get(roomCode);
 
     if (!room) {
-      // Fallback demo mock response
       const demoTeams = [
         { id: "t1", name: "Mumbai Champions", budget: 1200000000, remaining_budget: 80000000 },
         { id: "t2", name: "Chennai Royals", budget: 1200000000, remaining_budget: 120000000 },
@@ -329,9 +484,9 @@ app.get(["/auction-result", "/auction-result/:roomCode"], async (req, res) => {
       ];
       const demoPurchases = [
         { team_id: "t1", price: 200000000, player: PLAYERS_DATA[0] },
-        { team_id: "t1", price: 240000000, player: PLAYERS_DATA[6] },
+        { team_id: "t1", price: 240000000, player: PLAYERS_DATA[64] },
         { team_id: "t2", price: 180000000, player: PLAYERS_DATA[1] },
-        { team_id: "t3", price: 220000000, player: PLAYERS_DATA[12] }
+        { team_id: "t3", price: 220000000, player: PLAYERS_DATA[42] }
       ];
       const result = await analyzeAuctionWithAI(demoTeams, demoPurchases);
       return res.json(result);
@@ -348,45 +503,6 @@ app.get(["/auction-result", "/auction-result/:roomCode"], async (req, res) => {
 });
 
 // --- Socket.io Real-Time Event Handlers ---
-
-// Helper to start auction
-function startAuctionInternal(roomCode, teamId) {
-  const room = activeRooms.get(roomCode);
-  if (!room) return { error: "Room not found" };
-
-  const team = room.teams.find((t) => t.id === teamId);
-  // Allow start if team is host or if team is the only team in room
-  if (!team || (!team.is_host && room.teams.length > 1)) {
-    return { error: "Only the room host can start the auction." };
-  }
-
-  room.status = "live";
-  room.current_player_index = 0;
-  room.current_player = room.players_queue[0];
-  room.highest_bid = 0;
-  room.leading_team = null;
-
-  startRoomTimer(roomCode);
-
-  io.to(roomCode).emit("auction_started");
-  io.to(roomCode).emit("room_state", getSanitizedRoomState(room));
-
-  return { message: "Auction started 🚀", room_state: getSanitizedRoomState(room) };
-}
-
-// Start Auction REST API
-app.post("/start-auction", (req, res) => {
-  try {
-    const { room_code, team_id } = req.body;
-    const result = startAuctionInternal(room_code, team_id);
-    if (result.error) {
-      return res.status(400).json(result);
-    }
-    res.json(result);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
 
 io.on("connection", (socket) => {
   console.log("Socket Client connected:", socket.id);
@@ -410,10 +526,33 @@ io.on("connection", (socket) => {
     }
   });
 
+  // Pause Auction Event (Host Only)
+  socket.on("pause_auction", ({ room_code, team_id }) => {
+    const result = pauseAuctionInternal(room_code, team_id);
+    if (result.error) {
+      socket.emit("error_msg", result.error);
+    }
+  });
+
+  // Resume Auction Event (Host Only)
+  socket.on("resume_auction", ({ room_code, team_id }) => {
+    const result = resumeAuctionInternal(room_code, team_id);
+    if (result.error) {
+      socket.emit("error_msg", result.error);
+    }
+  });
+
   // Place Bid Event (+25L, +50L, +1Cr)
   socket.on("place_bid", ({ room_code, team_id, increment }) => {
     const room = activeRooms.get(room_code);
-    if (!room || room.status !== "live") return;
+    if (!room) return;
+
+    if (room.status === "paused") {
+      socket.emit("error_msg", "Auction is currently paused by the host.");
+      return;
+    }
+
+    if (room.status !== "live" || room.is_transitioning) return;
 
     const team = room.teams.find((t) => t.id === team_id);
     if (!team) {
@@ -439,11 +578,38 @@ io.on("connection", (socket) => {
       return;
     }
 
+    // Rule Enforcement: Reserve minimum ₹30L per remaining mandatory slot (Min 11 players)
+    const remainingSlotsNeeded = Math.max(0, 11 - (currentBought.length + 1));
+    const minReserveRequired = remainingSlotsNeeded * 3000000;
+    if (team.remaining_budget - nextBid < minReserveRequired) {
+      socket.emit(
+        "error_msg",
+        `Must reserve at least ₹${(minReserveRequired / 10000000).toFixed(2)} Cr for your remaining ${remainingSlotsNeeded} mandatory squad slot(s) (Min 11 players).`
+      );
+      return;
+    }
+
     // Rule Enforcement: Overseas Limit (Max 5)
     if (player.is_overseas) {
       const overseasCount = currentBought.filter((p) => p.player?.is_overseas).length;
       if (overseasCount >= 5) {
         socket.emit("error_msg", "Overseas player limit reached (Max 5 foreign players).");
+        return;
+      }
+    }
+
+    // Rule Enforcement: Role maximum limits (keeping room for min role requirements)
+    const ROLE_MAX_LIMITS = {
+      Batsman: 7,
+      Bowler: 7,
+      "All-rounder": 5,
+      Wicketkeeper: 3
+    };
+    const maxForRole = ROLE_MAX_LIMITS[player.role];
+    if (maxForRole) {
+      const roleCount = currentBought.filter((p) => p.player?.role === player.role).length;
+      if (roleCount >= maxForRole) {
+        socket.emit("error_msg", `Role limit reached: Maximum ${maxForRole} ${player.role}s allowed per squad.`);
         return;
       }
     }
@@ -461,7 +627,7 @@ io.on("connection", (socket) => {
     });
 
     // Reset Timer back to 15s upon new bid
-    startRoomTimer(room_code);
+    startRoomTimer(room_code, 15);
 
     io.to(room_code).emit("bid_updated", {
       highest_bid: room.highest_bid,
@@ -473,9 +639,9 @@ io.on("connection", (socket) => {
   });
 
   // Skip Vote Event
-  socket.on("vote_skip", ({ room_code, team_id }) => {
+  socket.on("vote_skip", async ({ room_code, team_id }) => {
     const room = activeRooms.get(room_code);
-    if (!room || room.status !== "live") return;
+    if (!room || room.status !== "live" || room.is_transitioning) return;
 
     if (room.skips.has(team_id)) {
       room.skips.delete(team_id);
@@ -485,11 +651,11 @@ io.on("connection", (socket) => {
 
     // Check if ALL teams in room voted skip
     if (room.teams.length > 0 && room.skips.size >= room.teams.length) {
-      clearInterval(room.timer_interval);
-      io.to(room_code).emit("player_skipped", { player: room.current_player });
-      setTimeout(async () => {
-        await moveToNextPlayer(room_code);
-      }, 1000);
+      io.to(room_code).emit("player_skipped", {
+        player: room.current_player,
+        had_bid: Boolean(room.leading_team && room.highest_bid > 0)
+      });
+      await handlePlayerTimerExpired(room_code, 800);
     } else {
       io.to(room_code).emit("skip_updated", { skips_count: room.skips.size });
       io.to(room_code).emit("room_state", getSanitizedRoomState(room));
@@ -502,7 +668,7 @@ io.on("connection", (socket) => {
     if (!room) return;
 
     const team = room.teams.find((t) => t.id === team_id);
-    if (!team || !team.is_host) {
+    if (!team || (!team.is_host && room.teams.length > 1)) {
       socket.emit("error_msg", "Only the host can end the auction.");
       return;
     }
@@ -513,7 +679,7 @@ io.on("connection", (socket) => {
   // Mark Squad Final Event
   socket.on("mark_squad_final", ({ room_code, team_id }) => {
     const room = activeRooms.get(room_code);
-    if (!room || room.status !== "live") return;
+    if (!room || (room.status !== "live" && room.status !== "paused")) return;
 
     const teamBought = room.purchases.filter((p) => p.team_id === team_id);
     if (teamBought.length < 11) {

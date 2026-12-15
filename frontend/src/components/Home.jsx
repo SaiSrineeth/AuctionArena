@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { socket } from '../socket';
 
-const BACKEND_URL = 'http://localhost:3000';
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || `http://${window.location.hostname}:3000`;
 
 const Home = () => {
   const navigate = useNavigate();
@@ -25,7 +25,7 @@ const Home = () => {
   useEffect(() => {
     const handleRoomState = (state) => {
       setRoomState(state);
-      if (state.status === 'live') {
+      if (state.status === 'live' || state.status === 'paused') {
         navigate(`/auction/${state.room_code}`, {
           state: { team: currentTeam || state.teams.find((t) => t.name === teamName) }
         });
@@ -151,95 +151,94 @@ const Home = () => {
   };
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', width: '100%' }}>
-      
+    <div className="home-split-layout">
       {/* Left Side: Brand & Background */}
-      <div
-        style={{
-          flex: 1,
-          position: 'relative',
-          backgroundImage: 'linear-gradient(135deg, rgba(11, 15, 25, 0.85), rgba(15, 23, 42, 0.95)), url("/stadium_bg.jpg")',
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-          padding: '60px 50px',
-          display: 'flex',
-          flexDirection: 'column',
-          justify: 'space-between',
-          borderRight: '1px solid var(--border-glass)'
-        }}
-      >
+      <div className="home-left-panel">
         <div>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', background: 'rgba(234, 160, 35, 0.15)', border: '1px solid var(--accent-gold)', padding: '6px 14px', borderRadius: '20px', color: 'var(--accent-gold)', fontWeight: '800', fontSize: '0.85rem', marginBottom: '24px' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', background: 'rgba(234, 160, 35, 0.15)', border: '1px solid var(--accent-gold)', padding: '6px 14px', borderRadius: '20px', color: 'var(--accent-gold)', fontWeight: '800', fontSize: '0.8rem', marginBottom: '20px' }}>
             ⚡ REAL-TIME CRICKET AUCTION PLATFORM
           </div>
-          
-          <h1 style={{ fontSize: '3.8rem', fontWeight: '900', lineHeight: 1.1, marginBottom: '20px' }}>
+
+          <h1 className="hero-title">
             Auction<span className="gradient-text-gold">Arena</span>
           </h1>
 
-          <p style={{ fontSize: '1.25rem', color: 'var(--text-secondary)', maxWidth: '520px', lineHeight: 1.6, marginBottom: '40px' }}>
-            Experience the thrill of a live cricket player auction. Strategize, outbid opponents in real-time, enforce squad rules, and analyze team depth with AI.
+          <p className="hero-subtitle">
+            The Premier Real-Time Cricket Auction Platform. Strategize, outbid opponents live, build balanced championship squads, and unlock AI-powered insights.
           </p>
 
           {/* Highlights List */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '480px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '480px' }}>
             <div style={{ display: 'flex', gap: '14px', alignItems: 'flex-start' }}>
-              <span style={{ background: 'rgba(0, 240, 255, 0.15)', color: 'var(--accent-cyan)', width: '36px', height: '36px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>⚡</span>
+              <span style={{ background: 'rgba(0, 240, 255, 0.15)', color: '#38BDF8', width: '36px', height: '36px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>⚡</span>
               <div>
-                <strong style={{ color: 'var(--text-primary)', display: 'block' }}>Realtime Live Bidding</strong>
-                <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Instant bid increments (+25L, +50L, +1Cr) with live timer auto-resets.</span>
+                <strong style={{ color: '#FFFFFF', display: 'block' }}>Realtime Live Bidding</strong>
+                <span style={{ fontSize: '0.9rem', color: '#CBD5E1' }}>Instant bid increments (+25L, +50L, +1Cr) with live 15s timer auto-resets.</span>
               </div>
             </div>
 
             <div style={{ display: 'flex', gap: '14px', alignItems: 'flex-start' }}>
-              <span style={{ background: 'rgba(234, 160, 35, 0.15)', color: 'var(--accent-gold)', width: '36px', height: '36px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>🤖</span>
+              <span style={{ background: 'rgba(234, 160, 35, 0.15)', color: '#FBBF24', width: '36px', height: '36px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>🤖</span>
               <div>
-                <strong style={{ color: 'var(--text-primary)', display: 'block' }}>Featherless AI Analytics</strong>
-                <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Automated Best 11 selection, squad rating, and award distributions.</span>
+                <strong style={{ color: '#FFFFFF', display: 'block' }}>Featherless AI Analytics</strong>
+                <span style={{ fontSize: '0.9rem', color: '#CBD5E1' }}>Automated Best 11 selection, squad rating, and award distributions.</span>
               </div>
             </div>
 
             <div style={{ display: 'flex', gap: '14px', alignItems: 'flex-start' }}>
-              <span style={{ background: 'rgba(157, 78, 221, 0.15)', color: 'var(--accent-purple)', width: '36px', height: '36px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>⚖️</span>
+              <span style={{ background: 'rgba(157, 78, 221, 0.2)', color: '#C084FC', width: '36px', height: '36px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>⚖️</span>
               <div>
-                <strong style={{ color: 'var(--text-primary)', display: 'block' }}>Rule Enforcement Engine</strong>
-                <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Automatic purse limits, 11-15 player squad size, and max 5 foreign players.</span>
+                <strong style={{ color: '#FFFFFF', display: 'block' }}>Multi-Round & Rule Engine</strong>
+                <span style={{ fontSize: '0.9rem', color: '#CBD5E1' }}>Rounds continue until every franchise reaches min 11 players under ₹120 Cr purse limits.</span>
               </div>
             </div>
           </div>
         </div>
 
-        <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+        <div style={{ color: '#94A3B8', fontSize: '0.82rem' }}>
           AuctionArena © 2026 • Full-Stack Cricket Simulation
         </div>
       </div>
 
       {/* Right Side: Form & Lobby Controls */}
-      <div style={{ flex: 1, padding: '40px 50px', display: 'flex', flexDirection: 'column', justifyContent: 'center', background: 'var(--bg-main)' }}>
-        
+      <div className="home-right-panel">
         {/* Top Controls Bar */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '30px' }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '10px', marginBottom: '24px', flexWrap: 'wrap' }}>
+          <button
+            onClick={() => navigate('/about')}
+            style={{
+              background: 'var(--bg-input)',
+              border: '1px solid var(--border-glass)',
+              color: 'var(--accent-cyan)',
+              padding: '8px 14px',
+              borderRadius: '20px',
+              cursor: 'pointer',
+              fontWeight: '700',
+              fontSize: '0.85rem'
+            }}
+          >
+            📖 System Guide & Rules
+          </button>
           <button onClick={toggleTheme} className="theme-toggle-btn">
             {theme === 'dark' ? '☀️ Light Mode' : '🌙 Dark Mode'}
           </button>
         </div>
 
         {errorMsg && (
-          <div style={{ background: 'rgba(239, 68, 68, 0.15)', border: '1px solid var(--accent-red)', color: 'var(--accent-red)', padding: '14px 20px', borderRadius: '12px', marginBottom: '24px', fontWeight: '600' }}>
+          <div style={{ background: 'rgba(239, 68, 68, 0.15)', border: '1px solid var(--accent-red)', color: 'var(--accent-red)', padding: '12px 16px', borderRadius: '12px', marginBottom: '20px', fontWeight: '600', maxWidth: '520px', margin: '0 auto 20px auto', width: '100%' }}>
             ⚠️ {errorMsg}
           </div>
         )}
 
         {!joinedRoom ? (
-          <div className="glass-card" style={{ padding: '36px', width: '100%', maxWidth: '480px', margin: '0 auto' }}>
-            
+          <div className="glass-card home-card-inner">
             {/* Tab Selector */}
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '28px', background: 'rgba(0,0,0,0.2)', padding: '6px', borderRadius: '14px' }}>
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '24px', background: 'rgba(0,0,0,0.2)', padding: '6px', borderRadius: '14px' }}>
               <button
                 onClick={() => setActiveTab('create')}
                 style={{
                   flex: 1,
-                  padding: '12px',
+                  padding: '11px',
                   borderRadius: '10px',
                   border: 'none',
                   background: activeTab === 'create' ? 'var(--accent-cyan)' : 'transparent',
@@ -254,7 +253,7 @@ const Home = () => {
                 onClick={() => setActiveTab('join')}
                 style={{
                   flex: 1,
-                  padding: '12px',
+                  padding: '11px',
                   borderRadius: '10px',
                   border: 'none',
                   background: activeTab === 'join' ? 'var(--accent-gold)' : 'transparent',
@@ -268,7 +267,7 @@ const Home = () => {
             </div>
 
             {activeTab === 'create' ? (
-              <form onSubmit={handleCreateRoom} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <form onSubmit={handleCreateRoom} style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
                 <div>
                   <label style={{ display: 'block', marginBottom: '8px', fontSize: '0.9rem', color: 'var(--text-secondary)', fontWeight: '600' }}>
                     Franchise Team Name
@@ -280,7 +279,7 @@ const Home = () => {
                     onChange={(e) => setTeamName(e.target.value)}
                     style={{
                       width: '100%',
-                      padding: '14px 18px',
+                      padding: '14px 16px',
                       borderRadius: '12px',
                       background: 'var(--bg-input)',
                       border: '1px solid var(--border-glass)',
@@ -292,16 +291,16 @@ const Home = () => {
                   />
                 </div>
 
-                <div style={{ background: 'rgba(2, 132, 199, 0.08)', border: '1px solid rgba(2, 132, 199, 0.2)', padding: '12px 16px', borderRadius: '10px', fontSize: '0.85rem', color: 'var(--accent-cyan)' }}>
+                <div style={{ background: 'rgba(2, 132, 199, 0.08)', border: '1px solid rgba(2, 132, 199, 0.2)', padding: '12px 14px', borderRadius: '10px', fontSize: '0.85rem', color: 'var(--accent-cyan)' }}>
                   ℹ️ Creating a room makes you the Host. Starting purse: ₹120 Cr.
                 </div>
 
-                <button type="submit" className="btn-primary" style={{ width: '100%', padding: '16px' }}>
+                <button type="submit" className="btn-primary" style={{ width: '100%', padding: '15px' }}>
                   Create Auction Room 🚀
                 </button>
               </form>
             ) : (
-              <form onSubmit={handleJoinRoom} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <form onSubmit={handleJoinRoom} style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
                 <div>
                   <label style={{ display: 'block', marginBottom: '8px', fontSize: '0.9rem', color: 'var(--text-secondary)', fontWeight: '600' }}>
                     6-Character Room Code
@@ -313,7 +312,7 @@ const Home = () => {
                     onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
                     style={{
                       width: '100%',
-                      padding: '14px 18px',
+                      padding: '14px 16px',
                       borderRadius: '12px',
                       background: 'var(--bg-input)',
                       border: '1px solid var(--border-glass)',
@@ -321,7 +320,7 @@ const Home = () => {
                       fontFamily: 'var(--font-mono)',
                       fontWeight: '700',
                       letterSpacing: '3px',
-                      fontSize: '1.2rem',
+                      fontSize: '1.15rem',
                       textTransform: 'uppercase',
                       outline: 'none'
                     }}
@@ -340,7 +339,7 @@ const Home = () => {
                     onChange={(e) => setTeamName(e.target.value)}
                     style={{
                       width: '100%',
-                      padding: '14px 18px',
+                      padding: '14px 16px',
                       borderRadius: '12px',
                       background: 'var(--bg-input)',
                       border: '1px solid var(--border-glass)',
@@ -352,7 +351,7 @@ const Home = () => {
                   />
                 </div>
 
-                <button type="submit" className="btn-gold" style={{ width: '100%', padding: '16px' }}>
+                <button type="submit" className="btn-gold" style={{ width: '100%', padding: '15px' }}>
                   Enter Auction Room 🏟️
                 </button>
               </form>
@@ -360,13 +359,13 @@ const Home = () => {
           </div>
         ) : (
           /* Lobby View with Guidelines */
-          <div className="glass-card" style={{ padding: '36px', width: '100%', maxWidth: '580px', margin: '0 auto' }}>
-            <div style={{ textAlign: 'center', marginBottom: '24px' }}>
-              <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '700' }}>
+          <div className="glass-card home-card-inner" style={{ maxWidth: '580px' }}>
+            <div style={{ textAlign: 'center', marginBottom: '22px' }}>
+              <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '700' }}>
                 Lobby Code
               </span>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', marginTop: '6px' }}>
-                <span style={{ fontSize: '2.5rem', fontWeight: '900', fontFamily: 'var(--font-mono)', color: 'var(--accent-gold)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', marginTop: '6px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 'clamp(1.9rem, 5vw, 2.5rem)', fontWeight: '900', fontFamily: 'var(--font-mono)', color: 'var(--accent-gold)' }}>
                   {joinedRoom}
                 </span>
                 <button onClick={copyRoomCode} style={{ background: 'var(--bg-input)', border: '1px solid var(--border-glass)', color: 'var(--text-primary)', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '600' }}>
@@ -376,42 +375,45 @@ const Home = () => {
             </div>
 
             {/* Joined Franchises List */}
-            <div style={{ marginBottom: '24px' }}>
-              <h3 style={{ fontSize: '1rem', color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', justifyContent: 'space-between' }}>
+            <div style={{ marginBottom: '22px' }}>
+              <h3 style={{ fontSize: '0.98rem', color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
                 <span>Connected Franchises ({roomState?.teams.length || 0}/8)</span>
                 <span style={{ color: 'var(--accent-green)', fontSize: '0.85rem' }}>● Socket Connected</span>
               </h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '10px' }}>
+              <div className="teams-status-grid">
                 {roomState?.teams.map((t) => (
-                  <div key={t.id} style={{ padding: '12px 14px', borderRadius: '10px', background: 'var(--bg-input)', border: t.id === currentTeam?.id ? '1px solid var(--accent-cyan)' : '1px solid var(--border-glass)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontWeight: '700', color: 'var(--text-primary)', fontSize: '0.9rem' }}>{t.name}</span>
-                    {t.is_host && <span style={{ background: 'var(--accent-gold)', color: '#000', fontSize: '0.65rem', fontWeight: '900', padding: '2px 6px', borderRadius: '6px' }}>HOST</span>}
+                  <div key={t.id} style={{ padding: '10px 14px', borderRadius: '10px', background: 'var(--bg-input)', border: t.id === currentTeam?.id ? '1px solid var(--accent-cyan)' : '1px solid var(--border-glass)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontWeight: '700', color: 'var(--text-primary)', fontSize: '0.9rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</span>
+                    {t.is_host && <span style={{ background: 'var(--accent-gold)', color: '#000', fontSize: '0.65rem', fontWeight: '900', padding: '2px 6px', borderRadius: '6px', flexShrink: 0 }}>HOST</span>}
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Clear Rules & Guidelines Accordion / Box */}
-            <div style={{ background: 'var(--bg-input)', border: '1px solid var(--border-glass)', padding: '18px', borderRadius: '14px', marginBottom: '24px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                <h4 style={{ fontSize: '0.95rem', color: 'var(--accent-gold)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+            {/* Clear Rules & Guidelines Box */}
+            <div style={{ background: 'var(--bg-input)', border: '1px solid var(--border-glass)', padding: '16px', borderRadius: '14px', marginBottom: '22px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px', flexWrap: 'wrap' }}>
+                <h4 style={{ fontSize: '0.9rem', color: 'var(--accent-gold)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                   📜 Official Auction Rules & Purse Rules
                 </h4>
-                <button onClick={() => setShowRulesModal(!showRulesModal)} style={{ background: 'none', border: 'none', color: 'var(--accent-cyan)', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '700' }}>
+                <button onClick={() => setShowRulesModal(!showRulesModal)} style={{ background: 'none', border: 'none', color: 'var(--accent-cyan)', cursor: 'pointer', fontSize: '0.82rem', fontWeight: '700' }}>
                   {showRulesModal ? 'Hide Rules ▲' : 'View Details ▼'}
                 </button>
               </div>
 
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '8px', lineHeight: 1.5 }}>
                 <div>• <strong>Purse Limit:</strong> Each team starts with a fixed budget of <strong>₹120 Crore</strong>.</div>
                 <div>• <strong>Squad Size:</strong> Min <strong>11 players</strong>, Max <strong>15 players</strong>.</div>
                 <div>• <strong>Foreign Overseas Limit:</strong> Max <strong>5 overseas players</strong> per team.</div>
+                <div>• <strong>Player Database (166 Players):</strong> Category order: <strong>Batsmen → Wicketkeepers → Bowlers → All-rounders</strong>.</div>
                 {showRulesModal && (
                   <>
-                    <div>• <strong>Best Playing XI Requirements:</strong> Min 4 Batsmen, 4 Bowlers, 2 All-rounders, 1 Wicketkeeper.</div>
-                    <div>• <strong>Bidding Increments:</strong> Buttons for +₹25L, +₹50L, +₹1Cr. Bids reset timer to 15s.</div>
-                    <div>• <strong>Skip Vote:</strong> When all teams click Skip, player skips immediately.</div>
-                    <div>• <strong>Round 2:</strong> Unsold players advance to Round 2 before final completion.</div>
+                    <div>• <strong>Integrated Uncapped:</strong> Uncapped talents are included in their true playing roles (no separate stage).</div>
+                    <div>• <strong>Bidding Increments:</strong> Buttons for +₹25L, +₹50L, +₹1Cr. Valid bids reset timer to 15s.</div>
+                    <div>• <strong>Host Pause & Resume:</strong> Host can pause ⏸️ and resume ▶️ the countdown at any time.</div>
+                    <div>• <strong>Skip Vote:</strong> When all connected teams click Skip, player skips immediately.</div>
+                    <div>• <strong>Multi-Round Continuation:</strong> Rounds continue automatically with unsold players until all teams reach the required min 11 players.</div>
+                    <div>• <strong>Featherless AI Analytics:</strong> Automated Best 11 selection and team rating out of 10 upon conclusion.</div>
                   </>
                 )}
               </div>
@@ -419,7 +421,7 @@ const Home = () => {
 
             {/* Action Button */}
             {currentTeam?.is_host ? (
-              <button onClick={handleStartAuction} className="btn-gold" style={{ width: '100%', padding: '16px', fontSize: '1.1rem' }}>
+              <button onClick={handleStartAuction} className="btn-gold" style={{ width: '100%', padding: '16px', fontSize: '1.05rem' }}>
                 START LIVE AUCTION ⚡
               </button>
             ) : (
@@ -430,7 +432,6 @@ const Home = () => {
           </div>
         )}
       </div>
-
     </div>
   );
 };
